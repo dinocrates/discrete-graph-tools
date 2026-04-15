@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Graph Builder + Invariant Checker</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --panel: #ffffff;
+      --line: #d9deea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #7c2d12;
+      --accent-soft: #fbe4dc;
+      --good: #166534;
+      --good-soft: #dcfce7;
+      --bad: #991b1b;
+      --bad-soft: #fee2e2;
+      --warn: #92400e;
+      --warn-soft: #fef3c7;
+      --select: #2563eb;
+      --canvas-bg: #fcfcfe;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 290px 1fr 330px;
+      gap: 16px;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+    h1 {
+      font-size: 1.35rem;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: 1rem;
+      margin: 18px 0 10px;
+    }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.92rem; }
+
+    .controls {
+      display: grid;
+      gap: 10px;
+    }
+
+    .button-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    button, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font: inherit;
+    }
+
+    button:hover, select:hover { cursor: pointer; }
+
+    button.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .toolbar-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .canvas-panel {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: 0;
+    }
+
+    .canvas-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      border: 1px solid var(--line);
+      background: #fff;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+      min-height: 560px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: radial-gradient(circle at top, #ffffff 0%, var(--canvas-bg) 100%);
+      touch-action: none;
+      user-select: none;
+    }
+
+    .legend {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .status-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .status-card.good {
+      border-color: #bbf7d0;
+      background: var(--good-soft);
+    }
+
+    .status-card.bad {
+      border-color: #fecaca;
+      background: var(--bad-soft);
+    }
+
+    .status-card.warn {
+      border-color: #fde68a;
+      background: var(--warn-soft);
+    }
+
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px 12px;
+      font-size: 0.95rem;
+      margin-top: 10px;
+    }
+
+    .list-box {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fff;
+      min-height: 88px;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.92rem;
+      line-height: 1.45;
+    }
+
+    .footer-note {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    @media (max-width: 1200px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+      svg { min-height: 460px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="panel">
+      <h1>Graph Builder</h1>
+      <p class="muted small">A lightweight graph theory sandbox for discrete structures. Build a graph and watch its invariants update live.</p>
+
+      <div class="controls">
+        <div>
+          <h2>Mode</h2>
+          <div class="button-grid">
+            <button id="mode-move" class="active">Move</button>
+            <button id="mode-vertex">Add Vertex</button>
+            <button id="mode-edge">Add Edge</button>
+            <button id="mode-delete">Delete</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>Actions</h2>
+          <div class="toolbar-row">
+            <button id="clear-btn">Clear</button>
+            <button id="center-btn">Center</button>
+          </div>
+          <div class="toolbar-row">
+            <select id="preset-select">
+              <option value="">Load preset…</option>
+              <option value="tree">Tree</option>
+              <option value="cycle">Cycle</option>
+              <option value="disconnected">Disconnected</option>
+              <option value="multiedge">Not simple</option>
+            </select>
+            <button id="load-btn">Load</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>How to use it</h2>
+          <p class="small muted">
+            In <strong>Add Vertex</strong>, click empty space.<br>
+            In <strong>Add Edge</strong>, click two vertices.<br>
+            In <strong>Move</strong>, drag a vertex.<br>
+            In <strong>Delete</strong>, click a vertex or edge.
+          </p>
+        </div>
+
+        <div>
+          <h2>Try these prompts</h2>
+          <div class="list-box">• Build a connected graph with 6 vertices and 5 edges.
+• Make every vertex degree 2.
+• Try to make a disconnected tree.
+• Build a connected graph that is not a tree.</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="panel canvas-panel">
+      <div class="canvas-header">
+        <div>
+          <h2 style="margin-bottom:4px;">Canvas</h2>
+          <div class="muted small" id="mode-label">Current mode: Move</div>
+        </div>
+        <div class="legend">
+          <span class="pill">Blue ring = selected source vertex</span>
+          <span class="pill">Loops and repeated edges are allowed so the checker can explain why the graph is not simple</span>
+        </div>
+      </div>
+
+      <svg id="graph" viewBox="0 0 900 600" aria-label="Graph drawing area"></svg>
+
+      <div class="footer-note">Tip: This first version uses undirected graphs and labels vertices automatically as 1, 2, 3, …</div>
+    </main>
+
+    <aside class="panel">
+      <h2>Invariant Checker</h2>
+      <div id="tree-status" class="status-card warn"></div>
+
+      <div class="kv" id="summary"></div>
+
+      <h2>Degrees</h2>
+      <div class="list-box" id="degrees-box"></div>
+
+      <h2>Adjacency List</h2>
+      <div class="list-box" id="adjacency-box"></div>
+    </aside>
+  </div>
+
+  <script>
+    const svg = document.getElementById('graph');
+    const modeLabel = document.getElementById('mode-label');
+    const summaryEl = document.getElementById('summary');
+    const degreesBox = document.getElementById('degrees-box');
+    const adjacencyBox = document.getElementById('adjacency-box');
+    const treeStatus = document.getElementById('tree-status');
+
+    const modes = ['move', 'vertex', 'edge', 'delete'];
+    let mode = 'move';
+    let vertices = [];
+    let edges = [];
+    let nextVertexId = 1;
+    let selectedVertexId = null;
+    let draggedVertexId = null;
+
+    function setMode(newMode) {
+      mode = newMode;
+      selectedVertexId = null;
+      for (const m of modes) {
+        document.getElementById(`mode-${m}`).classList.toggle('active', m === newMode);
+      }
+      const labels = { move: 'Move', vertex: 'Add Vertex', edge: 'Add Edge', delete: 'Delete' };
+      modeLabel.textContent = `Current mode: ${labels[newMode]}`;
+      render();
+    }
+
+    function svgPoint(evt) {
+      const pt = svg.createSVGPoint();
+      pt.x = evt.clientX;
+      pt.y = evt.clientY;
+      return pt.matrixTransform(svg.getScreenCTM().inverse());
+    }
+
+    function addVertex(x, y) {
+      vertices.push({ id: nextVertexId++, x, y });
+      update();
+    }
+
+    function addEdge(a, b) {
+      edges.push({ id: crypto.randomUUID(), a, b });
+      update();
+    }
+
+    function deleteVertex(id) {
+      vertices = vertices.filter(v => v.id !== id);
+      edges = edges.filter(e => e.a !== id && e.b !== id);
+      if (selectedVertexId === id) selectedVertexId = null;
+      update();
+    }
+
+    function deleteEdge(id) {
+      edges = edges.filter(e => e.id !== id);
+      update();
+    }
+
+    function getVertex(id) {
+      return vertices.find(v => v.id === id);
+    }
+
+    function degreeOf(id) {
+      return edges.reduce((sum, e) => sum + ((e.a === id) + (e.b === id)), 0);
+    }
+
+    function edgeKey(e) {
+      const [x, y] = [e.a, e.b].sort((m, n) => m - n);
+      return `${x}-${y}`;
+    }
+
+    function isSimple() {
+      const seen = new Set();
+      for (const e of edges) {
+        if (e.a === e.b) return false;
+        const key = edgeKey(e);
+        if (seen.has(key)) return false;
+        seen.add(key);
+      }
+      return true;
+    }
+
+    function adjacency() {
+      const map = new Map(vertices.map(v => [v.id, []]));
+      for (const e of edges) {
+        if (!map.has(e.a) || !map.has(e.b)) continue;
+        map.get(e.a).push(e.b);
+        if (e.a !== e.b) {
+          map.get(e.b).push(e.a);
+        } else {
+          map.get(e.b).push(e.a);
+        }
+      }
+      for (const list of map.values()) list.sort((a, b) => a - b);
+      return map;
+    }
+
+    function connectedInfo() {
+      if (vertices.length === 0) return { connected: false, visited: new Set() };
+      const adj = adjacency();
+      const start = vertices[0].id;
+      const visited = new Set([start]);
+      const stack = [start];
+      while (stack.length) {
+        const current = stack.pop();
+        for (const nxt of adj.get(current)) {
+          if (!visited.has(nxt)) {
+            visited.add(nxt);
+            stack.push(nxt);
+          }
+        }
+      }
+      return { connected: visited.size === vertices.length, visited };
+    }
+
+    function treeExplanation(summary) {
+      if (summary.isTree) return { tone: 'good', title: 'This graph is a tree.', text: 'It is simple, connected, and has exactly |V| - 1 edges.' };
+      if (summary.vertexCount === 0) return { tone: 'warn', title: 'Not a tree yet.', text: 'Add at least one vertex. This tool treats the empty graph as not connected for beginners.' };
+      if (!summary.simple) return { tone: 'bad', title: 'Not a tree.', text: 'A tree must be a simple graph. This graph has either a loop or repeated edge.' };
+      if (!summary.connected) return { tone: 'bad', title: 'Not a tree.', text: 'A tree must be connected, but this graph is disconnected.' };
+      if (summary.edgeCount !== summary.vertexCount - 1) {
+        const extra = summary.edgeCount > summary.vertexCount - 1;
+        return {
+          tone: extra ? 'bad' : 'warn',
+          title: 'Not a tree.',
+          text: extra
+            ? 'A connected simple graph with too many edges must contain a cycle.'
+            : 'A connected simple graph with too few edges cannot reach every vertex without breaking apart.'
+        };
+      }
+      return { tone: 'warn', title: 'Close, but not a tree.', text: 'One of the tree conditions is still failing.' };
+    }
+
+    function summarize() {
+      const vertexCount = vertices.length;
+      const edgeCount = edges.length;
+      const degreeSequence = vertices.map(v => degreeOf(v.id)).sort((a, b) => b - a);
+      const simple = isSimple();
+      const { connected } = connectedInfo();
+      const isTree = vertexCount > 0 && simple && connected && edgeCount === vertexCount - 1;
+      return { vertexCount, edgeCount, degreeSequence, simple, connected, isTree };
+    }
+
+    function render() {
+      svg.innerHTML = '';
+
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      defs.innerHTML = `
+        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-opacity="0.16" />
+        </filter>
+      `;
+      svg.appendChild(defs);
+
+      const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const vertexGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      svg.appendChild(edgeGroup);
+      svg.appendChild(vertexGroup);
+
+      for (const e of edges) {
+        const va = getVertex(e.a);
+        const vb = getVertex(e.b);
+        if (!va || !vb) continue;
+
+        if (e.a === e.b) {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          const x = va.x, y = va.y;
+          path.setAttribute('d', `M ${x} ${y - 24} C ${x + 32} ${y - 58}, ${x - 32} ${y - 58}, ${x} ${y - 24}`);
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', '#7c3aed');
+          path.setAttribute('stroke-width', '3');
+          path.setAttribute('stroke-linecap', 'round');
+          path.dataset.edgeId = e.id;
+          edgeGroup.appendChild(path);
+        } else {
+          const dupCount = edges.filter(other => edgeKey(other) === edgeKey(e)).length;
+          const dupIndex = edges.filter(other => edgeKey(other) === edgeKey(e)).findIndex(other => other.id === e.id);
+
+          if (dupCount > 1) {
+            const dx = vb.x - va.x;
+            const dy = vb.y - va.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+            const offset = (dupIndex - (dupCount - 1) / 2) * 18;
+            const cx = (va.x + vb.x) / 2 + nx * offset;
+            const cy = (va.y + vb.y) / 2 + ny * offset;
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('d', `M ${va.x} ${va.y} Q ${cx} ${cy} ${vb.x} ${vb.y}`);
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', '#374151');
+            path.setAttribute('stroke-width', '3');
+            path.setAttribute('stroke-linecap', 'round');
+            path.dataset.edgeId = e.id;
+            edgeGroup.appendChild(path);
+          } else {
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', va.x);
+            line.setAttribute('y1', va.y);
+            line.setAttribute('x2', vb.x);
+            line.setAttribute('y2', vb.y);
+            line.setAttribute('stroke', '#374151');
+            line.setAttribute('stroke-width', '3');
+            line.setAttribute('stroke-linecap', 'round');
+            line.dataset.edgeId = e.id;
+            edgeGroup.appendChild(line);
+          }
+        }
+      }
+
+      for (const v of vertices) {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.dataset.vertexId = v.id;
+        g.setAttribute('transform', `translate(${v.x}, ${v.y})`);
+        g.style.cursor = mode === 'move' ? 'grab' : 'pointer';
+
+        const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('r', selectedVertexId === v.id ? '22' : '0');
+        ring.setAttribute('fill', 'none');
+        ring.setAttribute('stroke', 'var(--select)');
+        ring.setAttribute('stroke-width', '4');
+        ring.setAttribute('opacity', selectedVertexId === v.id ? '1' : '0');
+        g.appendChild(ring);
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('r', '18');
+        circle.setAttribute('fill', '#ffffff');
+        circle.setAttribute('stroke', '#7c2d12');
+        circle.setAttribute('stroke-width', '3');
+        circle.setAttribute('filter', 'url(#shadow)');
+        g.appendChild(circle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'middle');
+        text.setAttribute('font-size', '14');
+        text.setAttribute('font-weight', '700');
+        text.setAttribute('fill', '#111827');
+        text.textContent = v.id;
+        g.appendChild(text);
+
+        vertexGroup.appendChild(g);
+      }
+    }
+
+    function updatePanels() {
+      const summary = summarize();
+      const explanation = treeExplanation(summary);
+      treeStatus.className = `status-card ${explanation.tone}`;
+      treeStatus.innerHTML = `<strong>${explanation.title}</strong><div class="small" style="margin-top:6px;">${explanation.text}</div>`;
+
+      summaryEl.innerHTML = `
+        <div><strong>|V|</strong></div><div>${summary.vertexCount}</div>
+        <div><strong>|E|</strong></div><div>${summary.edgeCount}</div>
+        <div><strong>Connected</strong></div><div>${summary.connected ? 'Yes' : 'No'}</div>
+        <div><strong>Simple</strong></div><div>${summary.simple ? 'Yes' : 'No'}</div>
+        <div><strong>Tree</strong></div><div>${summary.isTree ? 'Yes' : 'No'}</div>
+        <div><strong>Degree sequence</strong></div><div>${summary.degreeSequence.length ? `[${summary.degreeSequence.join(', ')}]` : '[]'}</div>
+      `;
+
+      if (!vertices.length) {
+        degreesBox.textContent = 'No vertices yet.';
+        adjacencyBox.textContent = 'No adjacency list yet.';
+        return;
+      }
+
+      degreesBox.textContent = vertices
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(v => `deg(${v.id}) = ${degreeOf(v.id)}`)
+        .join('\n');
+
+      const adj = adjacency();
+      adjacencyBox.textContent = vertices
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(v => `${v.id}: ${adj.get(v.id).join(', ') || '∅'}`)
+        .join('\n');
+    }
+
+    function update() {
+      render();
+      updatePanels();
+    }
+
+    function loadPreset(name) {
+      selectedVertexId = null;
+      draggedVertexId = null;
+      nextVertexId = 1;
+      if (name === 'tree') {
+        vertices = [
+          { id: 1, x: 170, y: 120 },
+          { id: 2, x: 320, y: 120 },
+          { id: 3, x: 470, y: 120 },
+          { id: 4, x: 245, y: 250 },
+          { id: 5, x: 395, y: 250 },
+          { id: 6, x: 320, y: 380 }
+        ];
+        edges = [
+          { id: crypto.randomUUID(), a: 1, b: 2 },
+          { id: crypto.randomUUID(), a: 2, b: 3 },
+          { id: crypto.randomUUID(), a: 2, b: 4 },
+          { id: crypto.randomUUID(), a: 3, b: 5 },
+          { id: crypto.randomUUID(), a: 5, b: 6 }
+        ];
+        nextVertexId = 7;
+      } else if (name === 'cycle') {
+        vertices = [
+          { id: 1, x: 220, y: 130 },
+          { id: 2, x: 420, y: 130 },
+          { id: 3, x: 520, y: 300 },
+          { id: 4, x: 320, y: 420 },
+          { id: 5, x: 120, y: 300 }
+        ];
+        edges = [
+          { id: crypto.randomUUID(), a: 1, b: 2 },
+          { id: crypto.randomUUID(), a: 2, b: 3 },
+          { id: crypto.randomUUID(), a: 3, b: 4 },
+          { id: crypto.randomUUID(), a: 4, b: 5 },
+          { id: crypto.randomUUID(), a: 5, b: 1 }
+        ];
+        nextVertexId = 6;
+      } else if (name === 'disconnected') {
+        vertices = [
+          { id: 1, x: 170, y: 160 },
+          { id: 2, x: 320, y: 160 },
+          { id: 3, x: 245, y: 300 },
+          { id: 4, x: 560, y: 170 },
+          { id: 5, x: 700, y: 170 }
+        ];
+        edges = [
+          { id: crypto.randomUUID(), a: 1, b: 2 },
+          { id: crypto.randomUUID(), a: 2, b: 3 },
+          { id: crypto.randomUUID(), a: 4, b: 5 }
+        ];
+        nextVertexId = 6;
+      } else if (name === 'multiedge') {
+        vertices = [
+          { id: 1, x: 220, y: 200 },
+          { id: 2, x: 480, y: 200 },
+          { id: 3, x: 350, y: 380 }
+        ];
+        edges = [
+          { id: crypto.randomUUID(), a: 1, b: 2 },
+          { id: crypto.randomUUID(), a: 1, b: 2 },
+          { id: crypto.randomUUID(), a: 2, b: 3 },
+          { id: crypto.randomUUID(), a: 3, b: 3 }
+        ];
+        nextVertexId = 4;
+      } else {
+        vertices = [];
+        edges = [];
+      }
+      update();
+    }
+
+    function centerGraph() {
+      if (!vertices.length) return;
+      const xs = vertices.map(v => v.x);
+      const ys = vertices.map(v => v.y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const graphCx = (minX + maxX) / 2;
+      const graphCy = (minY + maxY) / 2;
+      const targetCx = 450;
+      const targetCy = 300;
+      const dx = targetCx - graphCx;
+      const dy = targetCy - graphCy;
+      for (const v of vertices) {
+        v.x += dx;
+        v.y += dy;
+      }
+      update();
+    }
+
+    svg.addEventListener('click', (evt) => {
+      const point = svgPoint(evt);
+      const vertexEl = evt.target.closest('[data-vertex-id]');
+      const edgeEl = evt.target.closest('[data-edge-id]');
+
+      if (mode === 'vertex') {
+        if (!vertexEl && !edgeEl) addVertex(point.x, point.y);
+        return;
+      }
+
+      if (mode === 'edge') {
+        if (!vertexEl) {
+          selectedVertexId = null;
+          render();
+          return;
+        }
+        const vertexId = Number(vertexEl.dataset.vertexId);
+        if (selectedVertexId == null) {
+          selectedVertexId = vertexId;
+        } else {
+          addEdge(selectedVertexId, vertexId);
+          selectedVertexId = null;
+        }
+        render();
+        return;
+      }
+
+      if (mode === 'delete') {
+        if (vertexEl) {
+          deleteVertex(Number(vertexEl.dataset.vertexId));
+        } else if (edgeEl) {
+          deleteEdge(edgeEl.dataset.edgeId);
+        }
+      }
+    });
+
+    svg.addEventListener('pointerdown', (evt) => {
+      if (mode !== 'move') return;
+      const vertexEl = evt.target.closest('[data-vertex-id]');
+      if (!vertexEl) return;
+      draggedVertexId = Number(vertexEl.dataset.vertexId);
+      svg.setPointerCapture(evt.pointerId);
+    });
+
+    svg.addEventListener('pointermove', (evt) => {
+      if (mode !== 'move' || draggedVertexId == null) return;
+      const point = svgPoint(evt);
+      const v = getVertex(draggedVertexId);
+      if (!v) return;
+      v.x = Math.max(24, Math.min(876, point.x));
+      v.y = Math.max(24, Math.min(576, point.y));
+      update();
+    });
+
+    function endDrag() { draggedVertexId = null; }
+    svg.addEventListener('pointerup', endDrag);
+    svg.addEventListener('pointercancel', endDrag);
+
+    document.getElementById('mode-move').addEventListener('click', () => setMode('move'));
+    document.getElementById('mode-vertex').addEventListener('click', () => setMode('vertex'));
+    document.getElementById('mode-edge').addEventListener('click', () => setMode('edge'));
+    document.getElementById('mode-delete').addEventListener('click', () => setMode('delete'));
+
+    document.getElementById('clear-btn').addEventListener('click', () => loadPreset(''));
+    document.getElementById('center-btn').addEventListener('click', centerGraph);
+    document.getElementById('load-btn').addEventListener('click', () => loadPreset(document.getElementById('preset-select').value));
+
+    loadPreset('tree');
+  </script>
+</body>
+</html>
